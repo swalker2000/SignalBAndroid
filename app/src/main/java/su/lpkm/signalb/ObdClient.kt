@@ -12,6 +12,7 @@ class ObdClient {
     private var input: InputStream? = null
     private var output: OutputStream? = null
     private val missing = mutableSetOf<String>()
+    private var lastProbeAt = 0L
 
     val connected: Boolean
         get() = socket?.isConnected == true
@@ -32,9 +33,14 @@ class ObdClient {
         command("ATS0")
         command("ATH0")
         command("ATSP0")
+        lastProbeAt = System.currentTimeMillis()
     }
 
     fun readSample(): Sample {
+        if (System.currentTimeMillis() - lastProbeAt >= PROBE_MS) {
+            missing.clear()
+            lastProbeAt = System.currentTimeMillis()
+        }
         return Sample(
             recordedAt = java.time.Instant.now().toString(),
             speed = bytes("010D", 1)?.let { it[0].toDouble() },
@@ -65,6 +71,7 @@ class ObdClient {
         input = null
         output = null
         missing.clear()
+        lastProbeAt = 0L
     }
 
     private fun bytes(code: String, count: Int): IntArray? {
@@ -123,5 +130,6 @@ class ObdClient {
 
     companion object {
         val SPP: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+        private const val PROBE_MS = 5 * 60_000L
     }
 }
