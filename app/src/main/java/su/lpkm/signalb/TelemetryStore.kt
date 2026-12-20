@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
 
-class TelemetryStore(context: Context) : SQLiteOpenHelper(context, "telemetry.db", null, 3) {
+class TelemetryStore(context: Context) : SQLiteOpenHelper(context, "telemetry.db", null, 4) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -32,6 +32,7 @@ class TelemetryStore(context: Context) : SQLiteOpenHelper(context, "telemetry.db
               timing_advance REAL,
               runtime REAL,
               voltage REAL,
+              extra_json TEXT,
               latitude REAL,
               longitude REAL,
               obd_available INTEGER NOT NULL
@@ -53,6 +54,9 @@ class TelemetryStore(context: Context) : SQLiteOpenHelper(context, "telemetry.db
                 db.execSQL("ALTER TABLE samples ADD COLUMN $column REAL")
             }
         }
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE samples ADD COLUMN extra_json TEXT")
+        }
     }
 
     fun add(sample: Sample) {
@@ -61,24 +65,25 @@ class TelemetryStore(context: Context) : SQLiteOpenHelper(context, "telemetry.db
             null,
             ContentValues().apply {
                 put("recorded_at", sample.recordedAt)
-                put("speed", sample.speed)
-                put("rpm", sample.rpm)
-                put("coolant_temp", sample.coolantTemp)
-                put("intake_temp", sample.intakeTemp)
-                put("ambient_temp", sample.ambientTemp)
-                put("oil_temp", sample.oilTemp)
-                put("throttle", sample.throttle)
-                put("pedal", sample.pedal)
-                put("fuel_level", sample.fuelLevel)
-                put("engine_load", sample.engineLoad)
-                put("abs_load", sample.absLoad)
-                put("intake_map", sample.map)
-                put("barometric", sample.barometric)
-                put("maf", sample.maf)
-                put("fuel_rate", sample.fuelRate)
-                put("timing_advance", sample.timingAdvance)
-                put("runtime", sample.runtime)
-                put("voltage", sample.voltage)
+                put("speed", sample.value("speed"))
+                put("rpm", sample.value("rpm"))
+                put("coolant_temp", sample.value("coolantTemp"))
+                put("intake_temp", sample.value("intakeTemp"))
+                put("ambient_temp", sample.value("ambientTemp"))
+                put("oil_temp", sample.value("oilTemp"))
+                put("throttle", sample.value("throttle"))
+                put("pedal", sample.value("pedal"))
+                put("fuel_level", sample.value("fuelLevel"))
+                put("engine_load", sample.value("engineLoad"))
+                put("abs_load", sample.value("absLoad"))
+                put("intake_map", sample.value("map"))
+                put("barometric", sample.value("barometric"))
+                put("maf", sample.value("maf"))
+                put("fuel_rate", sample.value("fuelRate"))
+                put("timing_advance", sample.value("timingAdvance"))
+                put("runtime", sample.value("runtime"))
+                put("voltage", sample.value("voltage"))
+                put("extra_json", sample.extraJson())
                 put("latitude", sample.latitude)
                 put("longitude", sample.longitude)
                 put("obd_available", if (sample.obdAvailable) 1 else 0)
@@ -92,31 +97,35 @@ class TelemetryStore(context: Context) : SQLiteOpenHelper(context, "telemetry.db
         readableDatabase.query("samples", null, null, null, null, null, "id ASC", limit.toString()).use { cursor ->
             while (cursor.moveToNext()) {
                 ids += cursor.getLong(cursor.getColumnIndexOrThrow("id"))
-                array.put(
-                    JSONObject()
-                        .put("recordedAt", cursor.getString(cursor.getColumnIndexOrThrow("recorded_at")))
-                        .putOpt("speed", cursor.doubleOrNull("speed"))
-                        .putOpt("rpm", cursor.doubleOrNull("rpm"))
-                        .putOpt("coolantTemp", cursor.doubleOrNull("coolant_temp"))
-                        .putOpt("intakeTemp", cursor.doubleOrNull("intake_temp"))
-                        .putOpt("ambientTemp", cursor.doubleOrNull("ambient_temp"))
-                        .putOpt("oilTemp", cursor.doubleOrNull("oil_temp"))
-                        .putOpt("throttle", cursor.doubleOrNull("throttle"))
-                        .putOpt("pedal", cursor.doubleOrNull("pedal"))
-                        .putOpt("fuelLevel", cursor.doubleOrNull("fuel_level"))
-                        .putOpt("engineLoad", cursor.doubleOrNull("engine_load"))
-                        .putOpt("absLoad", cursor.doubleOrNull("abs_load"))
-                        .putOpt("map", cursor.doubleOrNull("intake_map"))
-                        .putOpt("barometric", cursor.doubleOrNull("barometric"))
-                        .putOpt("maf", cursor.doubleOrNull("maf"))
-                        .putOpt("fuelRate", cursor.doubleOrNull("fuel_rate"))
-                        .putOpt("timingAdvance", cursor.doubleOrNull("timing_advance"))
-                        .putOpt("runtime", cursor.doubleOrNull("runtime"))
-                        .putOpt("voltage", cursor.doubleOrNull("voltage"))
-                        .putOpt("latitude", cursor.doubleOrNull("latitude"))
-                        .putOpt("longitude", cursor.doubleOrNull("longitude"))
-                        .put("obdAvailable", cursor.getInt(cursor.getColumnIndexOrThrow("obd_available")) == 1),
-                )
+                val item = JSONObject()
+                    .put("recordedAt", cursor.getString(cursor.getColumnIndexOrThrow("recorded_at")))
+                    .putOpt("speed", cursor.doubleOrNull("speed"))
+                    .putOpt("rpm", cursor.doubleOrNull("rpm"))
+                    .putOpt("coolantTemp", cursor.doubleOrNull("coolant_temp"))
+                    .putOpt("intakeTemp", cursor.doubleOrNull("intake_temp"))
+                    .putOpt("ambientTemp", cursor.doubleOrNull("ambient_temp"))
+                    .putOpt("oilTemp", cursor.doubleOrNull("oil_temp"))
+                    .putOpt("throttle", cursor.doubleOrNull("throttle"))
+                    .putOpt("pedal", cursor.doubleOrNull("pedal"))
+                    .putOpt("fuelLevel", cursor.doubleOrNull("fuel_level"))
+                    .putOpt("engineLoad", cursor.doubleOrNull("engine_load"))
+                    .putOpt("absLoad", cursor.doubleOrNull("abs_load"))
+                    .putOpt("map", cursor.doubleOrNull("intake_map"))
+                    .putOpt("barometric", cursor.doubleOrNull("barometric"))
+                    .putOpt("maf", cursor.doubleOrNull("maf"))
+                    .putOpt("fuelRate", cursor.doubleOrNull("fuel_rate"))
+                    .putOpt("timingAdvance", cursor.doubleOrNull("timing_advance"))
+                    .putOpt("runtime", cursor.doubleOrNull("runtime"))
+                    .putOpt("voltage", cursor.doubleOrNull("voltage"))
+                    .putOpt("latitude", cursor.doubleOrNull("latitude"))
+                    .putOpt("longitude", cursor.doubleOrNull("longitude"))
+                    .put("obdAvailable", cursor.getInt(cursor.getColumnIndexOrThrow("obd_available")) == 1)
+                val extra = cursor.stringOrNull("extra_json")
+                if (!extra.isNullOrBlank()) {
+                    val json = JSONObject(extra)
+                    json.keys().forEach { key -> item.put(key, json.get(key)) }
+                }
+                array.put(item)
             }
         }
         return ids to array
@@ -138,29 +147,39 @@ class TelemetryStore(context: Context) : SQLiteOpenHelper(context, "telemetry.db
         if (index < 0 || isNull(index)) return null
         return getDouble(index)
     }
+
+    private fun android.database.Cursor.stringOrNull(column: String): String? {
+        val index = getColumnIndex(column)
+        if (index < 0 || isNull(index)) return null
+        return getString(index)
+    }
 }
 
 data class Sample(
     val recordedAt: String,
-    val speed: Double? = null,
-    val rpm: Double? = null,
-    val coolantTemp: Double? = null,
-    val intakeTemp: Double? = null,
-    val ambientTemp: Double? = null,
-    val oilTemp: Double? = null,
-    val throttle: Double? = null,
-    val pedal: Double? = null,
-    val fuelLevel: Double? = null,
-    val engineLoad: Double? = null,
-    val absLoad: Double? = null,
-    val map: Double? = null,
-    val barometric: Double? = null,
-    val maf: Double? = null,
-    val fuelRate: Double? = null,
-    val timingAdvance: Double? = null,
-    val runtime: Double? = null,
-    val voltage: Double? = null,
+    val values: Map<String, Double> = emptyMap(),
     val latitude: Double? = null,
     val longitude: Double? = null,
     val obdAvailable: Boolean = false,
-)
+) {
+    fun value(key: String): Double? = values[key]
+
+    fun extraJson(): String? {
+        val extras = values.filterKeys { it !in COLUMN_KEYS }
+        if (extras.isEmpty()) return null
+        val json = JSONObject()
+        extras.forEach { (key, value) -> json.put(key, value) }
+        return json.toString()
+    }
+
+    fun copy(latitude: Double? = this.latitude, longitude: Double? = this.longitude) =
+        Sample(recordedAt, values, latitude, longitude, obdAvailable)
+
+    companion object {
+        val COLUMN_KEYS = setOf(
+            "speed", "rpm", "coolantTemp", "intakeTemp", "ambientTemp", "oilTemp",
+            "throttle", "pedal", "fuelLevel", "engineLoad", "absLoad", "map",
+            "barometric", "maf", "fuelRate", "timingAdvance", "runtime", "voltage",
+        )
+    }
+}

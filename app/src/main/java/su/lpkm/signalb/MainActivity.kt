@@ -173,10 +173,7 @@ class MainActivity : AppCompatActivity() {
                     else -> error("Укажите id или autoLogin")
                 }
                 store.server = server
-                store.vehicleId = body.getLong("id")
-                store.autoLogin = body.optString("autoLogin")
-                store.brand = body.optString("brand")
-                store.plate = body.optString("plate")
+                store.applyVehicle(body)
                 main.post {
                     findViewById<EditText>(R.id.vehicle_id).setText(store.vehicleId.toString())
                     findViewById<EditText>(R.id.auto_login).setText(store.autoLogin)
@@ -249,10 +246,7 @@ class MainActivity : AppCompatActivity() {
                     else -> error("Укажите id или autoLogin")
                 }
                 store.server = server
-                store.vehicleId = body.getLong("id")
-                store.autoLogin = body.optString("autoLogin")
-                store.brand = body.optString("brand")
-                store.plate = body.optString("plate")
+                store.applyVehicle(body)
                 store.configured = true
                 main.post {
                     startTelemetry()
@@ -269,8 +263,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun vehicleCaption(): String {
-        if (store.vehicleId <= 0) return "Марка и госномер придут с сервера"
-        return "id ${store.vehicleId}: ${store.brand} ${store.plate}".trim()
+        if (store.vehicleId <= 0) return "Марка, модель и госномер придут с сервера"
+        return "id ${store.vehicleId}: ${store.brand} ${store.model} ${store.plate}".trim()
     }
 
     private fun obdCaption(): String {

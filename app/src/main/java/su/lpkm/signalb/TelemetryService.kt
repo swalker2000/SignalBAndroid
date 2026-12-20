@@ -23,6 +23,7 @@ class TelemetryService : Service() {
     @Volatile private var running = false
     private var worker: Thread? = null
     private var lastObd: Boolean? = null
+    private var lastProfileAt = 0L
 
     private val wakeLock by lazy {
         (getSystemService(POWER_SERVICE) as PowerManager)
@@ -56,9 +57,10 @@ class TelemetryService : Service() {
         var lastStatus = 0L
         while (running) {
             try {
+                refreshProfile()
                 val available = ensureObd()
                 noteObd(available)
-                val sample = if (available) obd.readSample() else Sample(
+                val sample = if (available) obd.readSample(store.parameters()) else Sample(
                     recordedAt = java.time.Instant.now().toString(),
                     obdAvailable = false,
                 )
@@ -82,6 +84,17 @@ class TelemetryService : Service() {
             } catch (_: InterruptedException) {
                 return
             }
+        }
+    }
+
+    private fun refreshProfile() {
+        if (!store.ready()) return
+        if (System.currentTimeMillis() - lastProfileAt < 60_000) return
+        try {
+            val body = SignalApi(store.server, store.token).vehicle(store.vehicleId)
+            store.applyVehicle(body)
+            lastProfileAt = System.currentTimeMillis()
+        } catch (_: Exception) {
         }
     }
 

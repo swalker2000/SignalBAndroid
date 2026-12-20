@@ -29,6 +29,14 @@ class SettingsStore(context: Context) {
         get() = prefs.getString("brand", "").orEmpty()
         set(value) { prefs.edit().putString("brand", value).apply() }
 
+    var model: String
+        get() = prefs.getString("model", "").orEmpty()
+        set(value) { prefs.edit().putString("model", value).apply() }
+
+    var parametersJson: String
+        get() = prefs.getString("parametersJson", "").orEmpty()
+        set(value) { prefs.edit().putString("parametersJson", value).apply() }
+
     var plate: String
         get() = prefs.getString("plate", "").orEmpty()
         set(value) { prefs.edit().putString("plate", value).apply() }
@@ -50,4 +58,31 @@ class SettingsStore(context: Context) {
         set(value) { prefs.edit().putBoolean("obdAvailable", value).apply() }
 
     fun ready(): Boolean = configured && token.isNotBlank() && server.isNotBlank() && vehicleId > 0
+
+    fun applyVehicle(body: org.json.JSONObject) {
+        vehicleId = body.getLong("id")
+        autoLogin = body.optString("autoLogin")
+        brand = body.optString("brand")
+        model = body.optString("model")
+        plate = body.optString("plate")
+        parametersJson = body.optJSONArray("parameters")?.toString().orEmpty()
+    }
+
+    fun parameters(): List<ObdParam> {
+        val raw = parametersJson
+        if (raw.isBlank()) return emptyList()
+        val array = org.json.JSONArray(raw)
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val command = item.optString("command")
+            if (command.isBlank()) return@mapNotNull null
+            ObdParam(
+                key = item.optString("key"),
+                command = command,
+                header = item.optString("header"),
+                formula = item.optString("formula").ifBlank { "A" },
+                minBytes = item.optInt("minBytes", 1),
+            )
+        }
+    }
 }
