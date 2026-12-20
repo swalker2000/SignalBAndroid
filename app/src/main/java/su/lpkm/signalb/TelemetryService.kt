@@ -34,6 +34,10 @@ class TelemetryService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!store.collecting()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         startInForeground(store.obdAvailable)
         gps.start()
         if (!running) {
@@ -49,6 +53,7 @@ class TelemetryService : Service() {
         worker?.interrupt()
         gps.stop()
         obd.close()
+        cancelLostAlert()
         if (wakeLock.isHeld) wakeLock.release()
         super.onDestroy()
     }
@@ -56,6 +61,10 @@ class TelemetryService : Service() {
     private fun loop() {
         var lastStatus = 0L
         while (running) {
+            if (!store.collecting()) {
+                stopSelf()
+                return
+            }
             try {
                 refreshProfile()
                 val available = ensureObd()
@@ -77,6 +86,7 @@ class TelemetryService : Service() {
             } catch (_: Exception) {
                 obd.close()
                 noteObd(false)
+                store.markServer(false)
                 try { flush(false) } catch (_: Exception) {}
             }
             try {
@@ -93,8 +103,10 @@ class TelemetryService : Service() {
         try {
             val body = SignalApi(store.server, store.token).vehicle(store.vehicleId)
             store.applyVehicle(body)
+            store.markServer(true)
             lastProfileAt = System.currentTimeMillis()
         } catch (_: Exception) {
+            store.markServer(false)
         }
     }
 
@@ -123,6 +135,7 @@ class TelemetryService : Service() {
             if (ids.isEmpty()) break
             api.telemetry(store.vehicleId, obdAvailable, samples, gps.latitude, gps.longitude)
             queue.delete(ids)
+            store.markServer(true)
         }
     }
 
@@ -130,7 +143,9 @@ class TelemetryService : Service() {
         if (!store.ready()) return
         try {
             SignalApi(store.server, store.token).status(store.vehicleId, obdAvailable, gps.latitude, gps.longitude)
+            store.markServer(true)
         } catch (_: Exception) {
+            store.markServer(false)
         }
     }
 
@@ -229,5 +244,21 @@ class TelemetryService : Service() {
         private const val ALERT_CHANNEL = "obd-alert"
         private const val NOTIFICATION_ID = 17
         private const val ALERT_ID = 18
+
+        fun startIfNeeded(context: android.content.Context) {
+            val store = SettingsStore(context)
+            if (!store.collecting()) {
+                context.stopService(Intent(context, TelemetryService::class.java))
+                return
+            }
+            androidx.core.content.ContextCompat.startForegroundService(
+                context,
+                Intent(context, TelemetryService::class.java),
+            )
+        }
+
+        fun stop(context: android.content.Context) {
+            context.stopService(Intent(context, TelemetryService::class.java))
+        }
     }
 }

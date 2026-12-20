@@ -6,8 +6,9 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
 
-class TelemetryStore(context: Context) : SQLiteOpenHelper(context, "telemetry.db", null, 4) {
+class TelemetryStore(context: Context) : SQLiteOpenHelper(context, "telemetry.db", null, 5) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -35,7 +36,8 @@ class TelemetryStore(context: Context) : SQLiteOpenHelper(context, "telemetry.db
               extra_json TEXT,
               latitude REAL,
               longitude REAL,
-              obd_available INTEGER NOT NULL
+              obd_available INTEGER NOT NULL,
+              uploaded INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent(),
         )
@@ -56,6 +58,9 @@ class TelemetryStore(context: Context) : SQLiteOpenHelper(context, "telemetry.db
         }
         if (oldVersion < 4) {
             db.execSQL("ALTER TABLE samples ADD COLUMN extra_json TEXT")
+        }
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE samples ADD COLUMN uploaded INTEGER NOT NULL DEFAULT 0")
         }
     }
 
@@ -87,45 +92,28 @@ class TelemetryStore(context: Context) : SQLiteOpenHelper(context, "telemetry.db
                 put("latitude", sample.latitude)
                 put("longitude", sample.longitude)
                 put("obd_available", if (sample.obdAvailable) 1 else 0)
+                put("uploaded", 0)
             },
         )
+        prune()
     }
 
     fun peek(limit: Int = 40): Pair<List<Long>, JSONArray> {
         val ids = mutableListOf<Long>()
         val array = JSONArray()
-        readableDatabase.query("samples", null, null, null, null, null, "id ASC", limit.toString()).use { cursor ->
+        readableDatabase.query(
+            "samples",
+            null,
+            "uploaded = 0",
+            null,
+            null,
+            null,
+            "id ASC",
+            limit.toString(),
+        ).use { cursor ->
             while (cursor.moveToNext()) {
                 ids += cursor.getLong(cursor.getColumnIndexOrThrow("id"))
-                val item = JSONObject()
-                    .put("recordedAt", cursor.getString(cursor.getColumnIndexOrThrow("recorded_at")))
-                    .putOpt("speed", cursor.doubleOrNull("speed"))
-                    .putOpt("rpm", cursor.doubleOrNull("rpm"))
-                    .putOpt("coolantTemp", cursor.doubleOrNull("coolant_temp"))
-                    .putOpt("intakeTemp", cursor.doubleOrNull("intake_temp"))
-                    .putOpt("ambientTemp", cursor.doubleOrNull("ambient_temp"))
-                    .putOpt("oilTemp", cursor.doubleOrNull("oil_temp"))
-                    .putOpt("throttle", cursor.doubleOrNull("throttle"))
-                    .putOpt("pedal", cursor.doubleOrNull("pedal"))
-                    .putOpt("fuelLevel", cursor.doubleOrNull("fuel_level"))
-                    .putOpt("engineLoad", cursor.doubleOrNull("engine_load"))
-                    .putOpt("absLoad", cursor.doubleOrNull("abs_load"))
-                    .putOpt("map", cursor.doubleOrNull("intake_map"))
-                    .putOpt("barometric", cursor.doubleOrNull("barometric"))
-                    .putOpt("maf", cursor.doubleOrNull("maf"))
-                    .putOpt("fuelRate", cursor.doubleOrNull("fuel_rate"))
-                    .putOpt("timingAdvance", cursor.doubleOrNull("timing_advance"))
-                    .putOpt("runtime", cursor.doubleOrNull("runtime"))
-                    .putOpt("voltage", cursor.doubleOrNull("voltage"))
-                    .putOpt("latitude", cursor.doubleOrNull("latitude"))
-                    .putOpt("longitude", cursor.doubleOrNull("longitude"))
-                    .put("obdAvailable", cursor.getInt(cursor.getColumnIndexOrThrow("obd_available")) == 1)
-                val extra = cursor.stringOrNull("extra_json")
-                if (!extra.isNullOrBlank()) {
-                    val json = JSONObject(extra)
-                    json.keys().forEach { key -> item.put(key, json.get(key)) }
-                }
-                array.put(item)
+                array.put(rowJson(cursor))
             }
         }
         return ids to array
@@ -133,13 +121,92 @@ class TelemetryStore(context: Context) : SQLiteOpenHelper(context, "telemetry.db
 
     fun delete(ids: List<Long>) {
         if (ids.isEmpty()) return
-        writableDatabase.delete("samples", "id IN (${ids.joinToString(",")})", null)
+        writableDatabase.execSQL("UPDATE samples SET uploaded = 1 WHERE id IN (${ids.joinToString(",")})")
+        prune()
+    }
+
+    fun history(since: Instant = Instant.now().minusSeconds(3600)): List<Sample> {
+        val items = mutableListOf<Sample>()
+        readableDatabase.query(
+            "samples",
+            null,
+            "recorded_at >= ?",
+            arrayOf(since.toString()),
+            null,
+            null,
+            "recorded_at ASC",
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                items += rowSample(cursor)
+            }
+        }
+        return items
+    }
+
+    fun latest(): Sample? {
+        readableDatabase.query("samples", null, null, null, null, null, "id DESC", "1").use { cursor ->
+            return if (cursor.moveToFirst()) rowSample(cursor) else null
+        }
     }
 
     fun size(): Int {
-        readableDatabase.rawQuery("SELECT COUNT(*) FROM samples", null).use { cursor ->
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM samples WHERE uploaded = 0", null).use { cursor ->
             return if (cursor.moveToFirst()) cursor.getInt(0) else 0
         }
+    }
+
+    private fun prune() {
+        val cutoff = Instant.now().minusSeconds(3600).toString()
+        writableDatabase.delete("samples", "uploaded = 1 AND recorded_at < ?", arrayOf(cutoff))
+    }
+
+    private fun rowJson(cursor: android.database.Cursor): JSONObject {
+        val item = JSONObject()
+            .put("recordedAt", cursor.getString(cursor.getColumnIndexOrThrow("recorded_at")))
+            .putOpt("speed", cursor.doubleOrNull("speed"))
+            .putOpt("rpm", cursor.doubleOrNull("rpm"))
+            .putOpt("coolantTemp", cursor.doubleOrNull("coolant_temp"))
+            .putOpt("intakeTemp", cursor.doubleOrNull("intake_temp"))
+            .putOpt("ambientTemp", cursor.doubleOrNull("ambient_temp"))
+            .putOpt("oilTemp", cursor.doubleOrNull("oil_temp"))
+            .putOpt("throttle", cursor.doubleOrNull("throttle"))
+            .putOpt("pedal", cursor.doubleOrNull("pedal"))
+            .putOpt("fuelLevel", cursor.doubleOrNull("fuel_level"))
+            .putOpt("engineLoad", cursor.doubleOrNull("engine_load"))
+            .putOpt("absLoad", cursor.doubleOrNull("abs_load"))
+            .putOpt("map", cursor.doubleOrNull("intake_map"))
+            .putOpt("barometric", cursor.doubleOrNull("barometric"))
+            .putOpt("maf", cursor.doubleOrNull("maf"))
+            .putOpt("fuelRate", cursor.doubleOrNull("fuel_rate"))
+            .putOpt("timingAdvance", cursor.doubleOrNull("timing_advance"))
+            .putOpt("runtime", cursor.doubleOrNull("runtime"))
+            .putOpt("voltage", cursor.doubleOrNull("voltage"))
+            .putOpt("latitude", cursor.doubleOrNull("latitude"))
+            .putOpt("longitude", cursor.doubleOrNull("longitude"))
+            .put("obdAvailable", cursor.getInt(cursor.getColumnIndexOrThrow("obd_available")) == 1)
+        val extra = cursor.stringOrNull("extra_json")
+        if (!extra.isNullOrBlank()) {
+            val json = JSONObject(extra)
+            json.keys().forEach { key -> item.put(key, json.get(key)) }
+        }
+        return item
+    }
+
+    private fun rowSample(cursor: android.database.Cursor): Sample {
+        val json = rowJson(cursor)
+        val values = linkedMapOf<String, Double>()
+        json.keys().forEach { key ->
+            if (key in setOf("recordedAt", "obdAvailable", "latitude", "longitude")) return@forEach
+            val number = json.optDouble(key, Double.NaN)
+            if (!number.isNaN()) values[key] = number
+        }
+        return Sample(
+            recordedAt = json.optString("recordedAt"),
+            values = values,
+            latitude = cursor.doubleOrNull("latitude"),
+            longitude = cursor.doubleOrNull("longitude"),
+            obdAvailable = json.optBoolean("obdAvailable"),
+        )
     }
 
     private fun android.database.Cursor.doubleOrNull(column: String): Double? {

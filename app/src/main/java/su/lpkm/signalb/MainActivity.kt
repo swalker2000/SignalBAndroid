@@ -1,10 +1,6 @@
 package su.lpkm.signalb
 
 import android.Manifest
-import android.annotation.SuppressLint
-import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -14,30 +10,40 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.LayoutInflater
 import android.view.View
 import android.widget.Button
-import android.widget.EditText
-import android.widget.LinearLayout
+import android.widget.GridLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import java.util.concurrent.Executors
+import java.time.Instant
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
     private val main = Handler(Looper.getMainLooper())
-    private val io = Executors.newSingleThreadExecutor()
     private val store by lazy { SettingsStore(this) }
-    private val found = linkedMapOf<String, String>()
-    private var scanning = false
+    private val history by lazy { TelemetryStore(this) }
     private var obdDialog: AlertDialog? = null
     private var obdLossAnnounced = false
+    private val widgets = linkedMapOf<String, View>()
+
+    private val refresh = object : Runnable {
+        override fun run() {
+            renderDashboard()
+            main.postDelayed(this, 2_000)
+        }
+    }
 
     private val obdEvents = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != TelemetryService.ACTION_OBD) return
             val available = intent.getBooleanExtra(TelemetryService.EXTRA_AVAILABLE, true)
+            renderDashboard()
+            if (!store.collecting()) return
             showObdBanner(!available)
             if (!available) announceObdLoss()
             else {
@@ -47,235 +53,157 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val discovery = object : BroadcastReceiver() {
-        @SuppressLint("MissingPermission")
-        override fun onReceive(context: Context, intent: Intent) {
-            when (intent.action) {
-                BluetoothDevice.ACTION_FOUND -> {
-                    val device = if (Build.VERSION.SDK_INT >= 33) {
-                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
-                    } ?: return
-                    val name = device.name ?: device.address
-                    found[device.address] = name
-                    renderDevices()
-                }
-                BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
-                    scanning = false
-                    status(R.id.settings_status, "Поиск завершён")
-                }
-            }
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        findViewById<EditText>(R.id.login_server).setText(store.server.ifBlank { defaultServer() })
-        findViewById<EditText>(R.id.login_name).setText(store.loginName)
-        findViewById<Button>(R.id.enter).setOnClickListener { login() }
-        findViewById<Button>(R.id.resolve).setOnClickListener { resolveVehicle() }
-        findViewById<Button>(R.id.scan).setOnClickListener { scanObd() }
-        findViewById<Button>(R.id.save).setOnClickListener { saveSettings() }
-        showLogin()
-        if (store.ready()) startTelemetry()
+        findViewById<Button>(R.id.open_settings).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+        findViewById<SwitchCompat>(R.id.collection_switch).setOnCheckedChangeListener { _, checked ->
+            if (!store.serviceMode) return@setOnCheckedChangeListener
+            if (store.collectionEnabled == checked) return@setOnCheckedChangeListener
+            store.collectionEnabled = checked
+            if (checked) TelemetryService.startIfNeeded(this)
+            else {
+                TelemetryService.stop(this)
+                store.serverAvailable = false
+            }
+            renderDashboard()
+        }
         requestNeededPermissions()
-        showObdBanner(store.ready() && !store.obdAvailable)
+        if (store.collecting()) TelemetryService.startIfNeeded(this)
+        renderDashboard()
     }
 
     override fun onResume() {
         super.onResume()
-        findViewById<EditText>(R.id.login_password).setText("")
-        showLogin()
-        showObdBanner(store.ready() && !store.obdAvailable)
-        if (store.ready() && !store.obdAvailable) announceObdLoss()
+        if (store.collecting()) TelemetryService.startIfNeeded(this)
+        else TelemetryService.stop(this)
+        renderDashboard()
+        main.removeCallbacks(refresh)
+        main.post(refresh)
+        if (store.collecting() && !store.obdAvailable) announceObdLoss()
+    }
+
+    override fun onPause() {
+        main.removeCallbacks(refresh)
+        super.onPause()
     }
 
     override fun onStart() {
         super.onStart()
-        val filter = IntentFilter().apply {
-            addAction(BluetoothDevice.ACTION_FOUND)
-            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
-        }
-        val obdFilter = IntentFilter(TelemetryService.ACTION_OBD)
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(discovery, filter, RECEIVER_NOT_EXPORTED)
-            registerReceiver(obdEvents, obdFilter, RECEIVER_NOT_EXPORTED)
-        } else {
-            registerReceiver(discovery, filter)
-            registerReceiver(obdEvents, obdFilter)
-        }
+        val filter = IntentFilter(TelemetryService.ACTION_OBD)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(obdEvents, filter, RECEIVER_NOT_EXPORTED)
+        else registerReceiver(obdEvents, filter)
     }
 
     override fun onStop() {
-        unregisterReceiver(discovery)
         unregisterReceiver(obdEvents)
         super.onStop()
     }
 
-    private fun login() {
-        val server = findViewById<EditText>(R.id.login_server).text.toString().trim()
-        val login = findViewById<EditText>(R.id.login_name).text.toString().trim()
-        val password = findViewById<EditText>(R.id.login_password).text.toString()
-        if (server.isBlank()) {
-            status(R.id.login_status, "Укажите адрес сервера")
-            return
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (store.collecting()) TelemetryService.startIfNeeded(this)
+    }
+
+    private fun renderDashboard() {
+        val caption = if (store.vehicleId > 0) {
+            listOf(store.brand, store.model, store.plate).filter { it.isNotBlank() }.joinToString(" ")
+                .ifBlank { "id ${store.vehicleId}" }
+        } else {
+            "Автомобиль ещё не выбран"
         }
-        status(R.id.login_status, "Вхожу…")
-        io.execute {
-            try {
-                val body = SignalApi(server).login(login, password)
-                store.server = server
-                store.loginName = login
-                store.token = body.getString("token")
-                main.post {
-                    findViewById<EditText>(R.id.login_password).setText("")
-                    showSettings()
+        findViewById<TextView>(R.id.vehicle_caption).text = caption
+
+        val bar = findViewById<View>(R.id.collection_bar)
+        val toggle = findViewById<SwitchCompat>(R.id.collection_switch)
+        bar.visibility = if (store.serviceMode) View.VISIBLE else View.GONE
+        if (toggle.isChecked != store.collectionEnabled) toggle.isChecked = store.collectionEnabled
+        findViewById<TextView>(R.id.collection_state).text =
+            if (store.collectionEnabled) "Включён" else "Выключен"
+
+        val collecting = store.collecting()
+        bindStatus(
+            R.id.obd_dot,
+            R.id.obd_status,
+            when {
+                !store.ready() -> Status.IDLE to "Не настроено"
+                !collecting -> Status.IDLE to "Сбор выключен"
+                store.obdAvailable -> Status.OK to "На связи"
+                else -> Status.BAD to "Нет связи"
+            },
+        )
+        bindStatus(
+            R.id.server_dot,
+            R.id.server_status,
+            when {
+                !store.ready() -> Status.IDLE to "Не настроено"
+                !collecting -> Status.IDLE to "Сбор выключен"
+                store.serverAvailable -> Status.OK to "На связи"
+                else -> Status.BAD to "Нет связи"
+            },
+        )
+        showObdBanner(collecting && store.ready() && !store.obdAvailable)
+        renderWidgets()
+    }
+
+    private fun bindStatus(dotId: Int, textId: Int, state: Pair<Status, String>) {
+        val (status, text) = state
+        findViewById<View>(dotId).setBackgroundResource(
+            when (status) {
+                Status.OK -> R.drawable.bg_status_ok
+                Status.BAD -> R.drawable.bg_status_bad
+                Status.IDLE -> R.drawable.bg_status_idle
+            },
+        )
+        findViewById<TextView>(textId).text = text
+    }
+
+    private fun renderWidgets() {
+        val grid = findViewById<GridLayout>(R.id.widgets)
+        val empty = findViewById<TextView>(R.id.widgets_empty)
+        val metrics = store.metrics()
+        empty.visibility = if (metrics.isEmpty()) View.VISIBLE else View.GONE
+        val keys = metrics.map { it.key }
+        if (widgets.keys.toList() != keys) {
+            grid.removeAllViews()
+            widgets.clear()
+            metrics.forEach { metric ->
+                val view = LayoutInflater.from(this).inflate(R.layout.item_metric, grid, false)
+                val params = GridLayout.LayoutParams().apply {
+                    width = 0
+                    height = GridLayout.LayoutParams.WRAP_CONTENT
+                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                    setMargins(6, 6, 6, 6)
                 }
-            } catch (error: Exception) {
-                main.post { status(R.id.login_status, error.message ?: "Не вышло") }
+                view.layoutParams = params
+                view.findViewById<TextView>(R.id.metric_title).text =
+                    if (metric.unit.isBlank()) metric.title else "${metric.title}, ${metric.unit}"
+                grid.addView(view)
+                widgets[metric.key] = view
             }
         }
-    }
-
-    private fun showLogin() {
-        findViewById<View>(R.id.login).visibility = View.VISIBLE
-        findViewById<View>(R.id.settings).visibility = View.GONE
-        findViewById<EditText>(R.id.login_password).setText("")
-        status(R.id.login_status, if (store.ready()) "Телеметрия собирается в фоне" else "")
-    }
-
-    private fun showSettings() {
-        findViewById<View>(R.id.login).visibility = View.GONE
-        findViewById<View>(R.id.settings).visibility = View.VISIBLE
-        findViewById<EditText>(R.id.server).setText(store.server.ifBlank { defaultServer() })
-        findViewById<EditText>(R.id.vehicle_id).setText(if (store.vehicleId > 0) store.vehicleId.toString() else "")
-        findViewById<EditText>(R.id.auto_login).setText(store.autoLogin)
-        findViewById<TextView>(R.id.vehicle_info).text = vehicleCaption()
-        findViewById<TextView>(R.id.obd_status).text = obdCaption()
-        status(R.id.settings_status, "")
-        addPaired()
-    }
-
-    private fun resolveVehicle() {
-        val server = findViewById<EditText>(R.id.server).text.toString().trim().ifBlank { defaultServer() }
-        val idText = findViewById<EditText>(R.id.vehicle_id).text.toString().trim()
-        val autoLogin = findViewById<EditText>(R.id.auto_login).text.toString().trim()
-        status(R.id.settings_status, "Запрашиваю сервер…")
-        io.execute {
-            try {
-                val api = SignalApi(server, store.token)
-                val body = when {
-                    autoLogin.isNotBlank() -> api.vehicleByLogin(autoLogin)
-                    idText.isNotBlank() -> api.vehicle(idText.toLong())
-                    else -> error("Укажите id или autoLogin")
-                }
-                store.server = server
-                store.applyVehicle(body)
-                main.post {
-                    findViewById<EditText>(R.id.vehicle_id).setText(store.vehicleId.toString())
-                    findViewById<EditText>(R.id.auto_login).setText(store.autoLogin)
-                    findViewById<TextView>(R.id.vehicle_info).text = vehicleCaption()
-                    status(R.id.settings_status, "Автомобиль получен с сервера")
-                }
-            } catch (error: Exception) {
-                main.post { status(R.id.settings_status, error.message ?: "Не вышло") }
+        val samples = history.history(Instant.now().minusSeconds(3600))
+        val latest = history.latest()
+        metrics.forEach { metric ->
+            val view = widgets[metric.key] ?: return@forEach
+            val current = latest?.value(metric.key) ?: samples.lastOrNull { it.value(metric.key) != null }?.value(metric.key)
+            view.findViewById<TextView>(R.id.metric_value).text = formatValue(current, metric.unit)
+            val points = samples.mapNotNull { sample ->
+                val value = sample.value(metric.key) ?: return@mapNotNull null
+                val time = runCatching { Instant.parse(sample.recordedAt).toEpochMilli() }.getOrNull() ?: return@mapNotNull null
+                time to value
             }
+            view.findViewById<MetricChartView>(R.id.metric_chart).setPoints(points)
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun scanObd() {
-        requestNeededPermissions()
-        val adapter = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter
-        if (adapter == null || !adapter.isEnabled) {
-            status(R.id.settings_status, "Включите Bluetooth")
-            return
-        }
-        addPaired()
-        scanning = true
-        adapter.startDiscovery()
-        status(R.id.settings_status, "Ищу устройства…")
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun addPaired() {
-        val adapter = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter ?: return
-        adapter.bondedDevices?.forEach { device ->
-            found[device.address] = device.name ?: device.address
-        }
-        renderDevices()
-    }
-
-    private fun renderDevices() {
-        val box = findViewById<LinearLayout>(R.id.devices)
-        box.removeAllViews()
-        found.forEach { (address, name) ->
-            val button = Button(this).apply {
-                text = "$name\n$address"
-                setOnClickListener { connectObd(address, name) }
-            }
-            box.addView(button)
-        }
-    }
-
-    private fun connectObd(address: String, name: String) {
-        store.deviceAddress = address
-        store.deviceName = name
-        findViewById<TextView>(R.id.obd_status).text = obdCaption()
-        status(R.id.settings_status, "Сканер выбран. Сохранение запустит сбор.")
-    }
-
-    private fun saveSettings() {
-        val server = findViewById<EditText>(R.id.server).text.toString().trim()
-        val idText = findViewById<EditText>(R.id.vehicle_id).text.toString().trim()
-        val autoLogin = findViewById<EditText>(R.id.auto_login).text.toString().trim()
-        if (server.isBlank()) {
-            status(R.id.settings_status, "Укажите адрес сервера")
-            return
-        }
-        status(R.id.settings_status, "Сохраняю…")
-        io.execute {
-            try {
-                val api = SignalApi(server, store.token)
-                val body = when {
-                    autoLogin.isNotBlank() -> api.vehicleByLogin(autoLogin)
-                    idText.isNotBlank() -> api.vehicle(idText.toLong())
-                    else -> error("Укажите id или autoLogin")
-                }
-                store.server = server
-                store.applyVehicle(body)
-                store.configured = true
-                main.post {
-                    startTelemetry()
-                    showLogin()
-                }
-            } catch (error: Exception) {
-                main.post { status(R.id.settings_status, error.message ?: "Не вышло") }
-            }
-        }
-    }
-
-    private fun startTelemetry() {
-        ContextCompat.startForegroundService(this, Intent(this, TelemetryService::class.java))
-    }
-
-    private fun vehicleCaption(): String {
-        if (store.vehicleId <= 0) return "Марка, модель и госномер придут с сервера"
-        return "id ${store.vehicleId}: ${store.brand} ${store.model} ${store.plate}".trim()
-    }
-
-    private fun obdCaption(): String {
-        return if (store.deviceAddress.isBlank()) "Сканер OBD не выбран"
-        else "Сканер: ${store.deviceName} (${store.deviceAddress})"
-    }
-
-    private fun defaultServer(): String = "http://10.0.2.2:6070"
-
-    private fun status(id: Int, text: String) {
-        findViewById<TextView>(id).text = text
+    private fun formatValue(value: Double?, unit: String): String {
+        if (value == null) return "—"
+        val digits = if (unit == "об/мин" || unit == "с" || unit == "км") 0 else 1
+        val number = String.format(Locale.US, "%.${digits}f", value)
+        return if (unit.isBlank()) number else "$number $unit"
     }
 
     private fun requestNeededPermissions() {
@@ -289,11 +217,6 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= 33) needed += Manifest.permission.POST_NOTIFICATIONS
         val missing = needed.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) ActivityCompat.requestPermissions(this, missing.toTypedArray(), 7)
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (store.ready()) startTelemetry()
     }
 
     private fun showObdBanner(lost: Boolean) {
@@ -315,4 +238,6 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Понятно", null)
             .show()
     }
+
+    private enum class Status { OK, BAD, IDLE }
 }

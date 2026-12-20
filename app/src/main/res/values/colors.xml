@@ -1,8 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#10151b</color>
-    <color name="ink">#e7eef5</color>
-    <color name="muted">#8e9bab</color>
-    <color name="accent">#3eb6ff</color>
-    <color name="line">#2a3848</color>
+    <color name="bg">#0C3156</color>
+    <color name="bg_deep">#08203A</color>
+    <color name="bg_glow">#113F6E</color>
+    <color name="surface">#C2071C34</color>
+    <color name="surface_elevated">#E00B2746</color>
+    <color name="ink">#F0F7FF</color>
+    <color name="ink_secondary">#B8D8F8</color>
+    <color name="muted">#76A9DA</color>
+    <color name="accent">#38BDF8</color>
+    <color name="accent_bright">#5CE1E6</color>
+    <color name="line">#57A5D4FF</color>
+    <color name="line_strong">#ADD4ECFF</color>
+    <color name="ok">#34D399</color>
+    <color name="alert">#FB7185</color>
+    <color name="ink_on_accent">#041018</color>
+    <color name="input_bg">#D106162A</color>
+    <color name="button_bg">#3D38BDF8</color>
+    <color name="ghost_bg">#B80A2644</color>
 </resources>
