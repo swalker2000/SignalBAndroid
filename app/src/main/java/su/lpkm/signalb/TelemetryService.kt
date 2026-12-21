@@ -129,13 +129,28 @@ class TelemetryService : Service() {
 
     private fun flush(obdAvailable: Boolean) {
         if (!store.ready()) return
+        val pending = queue.size()
+        if (pending <= 0) return
+        val batchSize = store.uploadBatchSize
+        val intervalMs = store.uploadIntervalSeconds * 1_000L
+        if (store.lastUploadAttemptAt == 0L) {
+            store.lastUploadAttemptAt = System.currentTimeMillis()
+        }
+        val timedOut = System.currentTimeMillis() - store.lastUploadAttemptAt >= intervalMs
+        if (pending < batchSize && !timedOut) return
+        store.lastUploadAttemptAt = System.currentTimeMillis()
         val api = SignalApi(store.server, store.token)
         while (true) {
-            val (ids, samples) = queue.peek()
+            val left = queue.size()
+            if (left <= 0) break
+            if (left < batchSize && !timedOut) break
+            val limit = if (left >= batchSize) batchSize else left
+            val (ids, samples) = queue.peek(limit)
             if (ids.isEmpty()) break
             api.telemetry(store.vehicleId, obdAvailable, samples, gps.latitude, gps.longitude)
             queue.delete(ids)
             store.markServer(true)
+            if (ids.size < batchSize) break
         }
     }
 

@@ -80,6 +80,18 @@ class SettingsStore(context: Context) {
         get() = prefs.getLong("lastServerAt", 0L)
         set(value) { prefs.edit().putLong("lastServerAt", value).apply() }
 
+    var uploadBatchSize: Int
+        get() = prefs.getInt("uploadBatchSize", DEFAULT_BATCH).coerceIn(1, 200)
+        set(value) { prefs.edit().putInt("uploadBatchSize", value.coerceIn(1, 200)).apply() }
+
+    var uploadIntervalSeconds: Int
+        get() = prefs.getInt("uploadIntervalSeconds", DEFAULT_INTERVAL).coerceIn(30, 86_400)
+        set(value) { prefs.edit().putInt("uploadIntervalSeconds", value.coerceIn(30, 86_400)).apply() }
+
+    var lastUploadAttemptAt: Long
+        get() = prefs.getLong("lastUploadAttemptAt", 0L)
+        set(value) { prefs.edit().putLong("lastUploadAttemptAt", value).apply() }
+
     fun ready(): Boolean = configured && token.isNotBlank() && server.isNotBlank() && vehicleId > 0
 
     fun collecting(): Boolean = ready() && (!serviceMode || collectionEnabled)
@@ -91,6 +103,12 @@ class SettingsStore(context: Context) {
         model = body.optString("model")
         plate = body.optString("plate")
         parametersJson = body.optJSONArray("parameters")?.toString().orEmpty()
+        if (body.has("uploadBatchSize") && !body.isNull("uploadBatchSize")) {
+            uploadBatchSize = body.optInt("uploadBatchSize", DEFAULT_BATCH)
+        }
+        if (body.has("uploadIntervalSeconds") && !body.isNull("uploadIntervalSeconds")) {
+            uploadIntervalSeconds = body.optInt("uploadIntervalSeconds", DEFAULT_INTERVAL)
+        }
     }
 
     fun parameters(): List<ObdParam> {
@@ -130,6 +148,11 @@ class SettingsStore(context: Context) {
     fun markServer(ok: Boolean) {
         serverAvailable = ok
         if (ok) lastServerAt = System.currentTimeMillis()
+    }
+
+    companion object {
+        const val DEFAULT_BATCH = 40
+        const val DEFAULT_INTERVAL = 300
     }
 }
 
