@@ -8,7 +8,6 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "su.lpkm.signalb"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
@@ -18,6 +17,7 @@ android {
             .trimEnd('/')
         buildConfigField("String", "DEFAULT_SERVER", "\"$signalbPublicUrl\"")
         val branch = currentGitBranch()
+        applicationId = applicationIdFor(branch)
         val appName = if (branch.isBlank() || branch == "main") "SignalB" else "SignalB $branch"
         resValue("string", "app_name", appName)
         buildConfigField("String", "GIT_BRANCH", "\"$branch\"")
@@ -46,6 +46,16 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
+}
+
+fun applicationIdFor(branch: String): String {
+    if (branch.isBlank() || branch == "main") return "su.lpkm.signalb"
+    val slug = branch.lowercase()
+        .replace(Regex("[^a-z0-9_]+"), "_")
+        .trim('_')
+        .ifBlank { "branch" }
+    val safe = if (slug.first().isDigit()) "b$slug" else slug
+    return "su.lpkm.signalb.$safe"
 }
 
 fun currentGitBranch(): String {
