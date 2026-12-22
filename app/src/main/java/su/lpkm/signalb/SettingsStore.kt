@@ -6,7 +6,7 @@ class SettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("signalb", Context.MODE_PRIVATE)
 
     var server: String
-        get() = prefs.getString("server", "http://10.0.2.2:6070").orEmpty()
+        get() = prefs.getString("server", BuildConfig.DEFAULT_SERVER).orEmpty()
         set(value) { prefs.edit().putString("server", value.trim().trimEnd('/')).apply() }
 
     var token: String

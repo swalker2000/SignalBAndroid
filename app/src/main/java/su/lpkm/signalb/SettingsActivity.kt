@@ -259,7 +259,7 @@ class SettingsActivity : AppCompatActivity() {
         else "Сканер: ${store.deviceName} (${store.deviceAddress})"
     }
 
-    private fun defaultServer(): String = "http://10.0.2.2:6070"
+    private fun defaultServer(): String = BuildConfig.DEFAULT_SERVER
 
     private fun status(id: Int, text: String) {
         findViewById<TextView>(id).text = text

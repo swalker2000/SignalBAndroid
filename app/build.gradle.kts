@@ -13,6 +13,14 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
+        val signalbPublicUrl = ((findProperty("signalbPublicUrl") as String?) ?: "http://10.0.2.2:6070")
+            .trim()
+            .trimEnd('/')
+        buildConfigField("String", "DEFAULT_SERVER", "\"$signalbPublicUrl\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     buildTypes {
