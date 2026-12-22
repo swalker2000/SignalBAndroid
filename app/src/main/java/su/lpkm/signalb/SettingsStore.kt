@@ -13,6 +13,10 @@ class SettingsStore(context: Context) {
         get() = prefs.getString("token", "").orEmpty()
         set(value) { prefs.edit().putString("token", value).apply() }
 
+    var settingsSession: Boolean
+        get() = prefs.getBoolean("settingsSession", false)
+        set(value) { prefs.edit().putBoolean("settingsSession", value).apply() }
+
     var loginName: String
         get() = prefs.getString("login", "").orEmpty()
         set(value) { prefs.edit().putString("login", value).apply() }

@@ -112,25 +112,28 @@ class SettingsActivity : AppCompatActivity() {
         if (loggedIn()) addPaired()
     }
 
-    private fun loggedIn(): Boolean = store.token.isNotBlank()
+    private fun loggedIn(): Boolean = store.settingsSession && store.token.isNotBlank()
+
+    override fun finish() {
+        store.settingsSession = false
+        if (!store.serviceMode) store.password = ""
+        super.finish()
+    }
 
     private fun applyAccess() {
         val unlocked = loggedIn()
+        val visibility = if (unlocked) View.VISIBLE else View.GONE
         findViewById<TextView>(R.id.settings_lock_hint).visibility = if (unlocked) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.service_mode_panel).visibility = visibility
+        findViewById<View>(R.id.vehicle_panel).visibility = visibility
         findViewById<SwitchCompat>(R.id.service_mode).isEnabled = unlocked
-        findViewById<View>(R.id.service_mode_panel).alpha = if (unlocked) 1f else 0.45f
         findViewById<EditText>(R.id.vehicle_id).isEnabled = unlocked
         findViewById<EditText>(R.id.auto_login).isEnabled = unlocked
         findViewById<Button>(R.id.resolve).isEnabled = unlocked
         findViewById<Button>(R.id.scan).isEnabled = unlocked
         findViewById<Button>(R.id.save).isEnabled = unlocked
-        findViewById<View>(R.id.vehicle_panel).alpha = if (unlocked) 1f else 0.45f
-        val devices = findViewById<LinearLayout>(R.id.devices)
-        for (index in 0 until devices.childCount) {
-            devices.getChildAt(index).isEnabled = unlocked
-        }
         if (unlocked) addPaired()
-        else devices.removeAllViews()
+        else findViewById<LinearLayout>(R.id.devices).removeAllViews()
     }
 
     private fun login() {
@@ -151,6 +154,8 @@ class SettingsActivity : AppCompatActivity() {
                 store.password = if (store.serviceMode) password else ""
                 store.markServer(true)
                 main.post {
+                    if (isFinishing) return@post
+                    store.settingsSession = true
                     if (!store.serviceMode) findViewById<EditText>(R.id.login_password).setText("")
                     status(R.id.login_status, "Вход выполнен")
                     applyAccess()
@@ -229,7 +234,6 @@ class SettingsActivity : AppCompatActivity() {
         found.forEach { (address, name) ->
             val button = Button(this).apply {
                 text = "$name\n$address"
-                isEnabled = loggedIn()
                 setOnClickListener { connectObd(address, name) }
             }
             box.addView(button)
@@ -278,8 +282,9 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 main.post {
                     TelemetryService.startIfNeeded(this)
+                    bindForm()
+                    applyAccess()
                     status(R.id.settings_status, "Сохранено")
-                    finish()
                 }
             } catch (error: Exception) {
                 store.markServer(false)
