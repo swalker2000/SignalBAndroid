@@ -17,6 +17,7 @@ import android.os.Looper
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.view.View
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
@@ -42,6 +43,7 @@ class SettingsActivity : AppCompatActivity() {
                         @Suppress("DEPRECATION")
                         intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
                     } ?: return
+                    if (!loggedIn()) return
                     val name = device.name ?: device.address
                     found[device.address] = name
                     renderDevices()
@@ -63,6 +65,10 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<Button>(R.id.scan).setOnClickListener { scanObd() }
         findViewById<Button>(R.id.save).setOnClickListener { saveSettings() }
         findViewById<SwitchCompat>(R.id.service_mode).setOnCheckedChangeListener { _, checked ->
+            if (!loggedIn()) {
+                findViewById<SwitchCompat>(R.id.service_mode).isChecked = store.serviceMode
+                return@setOnCheckedChangeListener
+            }
             store.serviceMode = checked
             if (checked) {
                 val typed = findViewById<EditText>(R.id.login_password).text.toString()
@@ -75,6 +81,7 @@ class SettingsActivity : AppCompatActivity() {
             else TelemetryService.stop(this)
         }
         bindForm()
+        applyAccess()
         requestNeededPermissions()
     }
 
@@ -102,7 +109,28 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<EditText>(R.id.auto_login).setText(store.autoLogin)
         findViewById<TextView>(R.id.vehicle_info).text = vehicleCaption()
         findViewById<TextView>(R.id.obd_device).text = obdCaption()
-        addPaired()
+        if (loggedIn()) addPaired()
+    }
+
+    private fun loggedIn(): Boolean = store.token.isNotBlank()
+
+    private fun applyAccess() {
+        val unlocked = loggedIn()
+        findViewById<TextView>(R.id.settings_lock_hint).visibility = if (unlocked) View.GONE else View.VISIBLE
+        findViewById<SwitchCompat>(R.id.service_mode).isEnabled = unlocked
+        findViewById<View>(R.id.service_mode_panel).alpha = if (unlocked) 1f else 0.45f
+        findViewById<EditText>(R.id.vehicle_id).isEnabled = unlocked
+        findViewById<EditText>(R.id.auto_login).isEnabled = unlocked
+        findViewById<Button>(R.id.resolve).isEnabled = unlocked
+        findViewById<Button>(R.id.scan).isEnabled = unlocked
+        findViewById<Button>(R.id.save).isEnabled = unlocked
+        findViewById<View>(R.id.vehicle_panel).alpha = if (unlocked) 1f else 0.45f
+        val devices = findViewById<LinearLayout>(R.id.devices)
+        for (index in 0 until devices.childCount) {
+            devices.getChildAt(index).isEnabled = unlocked
+        }
+        if (unlocked) addPaired()
+        else devices.removeAllViews()
     }
 
     private fun login() {
@@ -125,6 +153,7 @@ class SettingsActivity : AppCompatActivity() {
                 main.post {
                     if (!store.serviceMode) findViewById<EditText>(R.id.login_password).setText("")
                     status(R.id.login_status, "Вход выполнен")
+                    applyAccess()
                 }
             } catch (error: Exception) {
                 store.markServer(false)
@@ -137,7 +166,7 @@ class SettingsActivity : AppCompatActivity() {
         val server = findViewById<EditText>(R.id.server).text.toString().trim().ifBlank { defaultServer() }
         val idText = findViewById<EditText>(R.id.vehicle_id).text.toString().trim()
         val autoLogin = findViewById<EditText>(R.id.auto_login).text.toString().trim()
-        if (store.token.isBlank()) {
+        if (!loggedIn()) {
             status(R.id.settings_status, "Сначала войдите на сервер")
             return
         }
@@ -168,6 +197,10 @@ class SettingsActivity : AppCompatActivity() {
 
     @SuppressLint("MissingPermission")
     private fun scanObd() {
+        if (!loggedIn()) {
+            status(R.id.settings_status, "Сначала войдите на сервер")
+            return
+        }
         requestNeededPermissions()
         val adapter = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter
         if (adapter == null || !adapter.isEnabled) {
@@ -182,6 +215,7 @@ class SettingsActivity : AppCompatActivity() {
 
     @SuppressLint("MissingPermission")
     private fun addPaired() {
+        if (!loggedIn()) return
         val adapter = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter ?: return
         adapter.bondedDevices?.forEach { device ->
             found[device.address] = device.name ?: device.address
@@ -195,6 +229,7 @@ class SettingsActivity : AppCompatActivity() {
         found.forEach { (address, name) ->
             val button = Button(this).apply {
                 text = "$name\n$address"
+                isEnabled = loggedIn()
                 setOnClickListener { connectObd(address, name) }
             }
             box.addView(button)
@@ -202,6 +237,10 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun connectObd(address: String, name: String) {
+        if (!loggedIn()) {
+            status(R.id.settings_status, "Сначала войдите на сервер")
+            return
+        }
         store.deviceAddress = address
         store.deviceName = name
         findViewById<TextView>(R.id.obd_device).text = obdCaption()
@@ -216,7 +255,7 @@ class SettingsActivity : AppCompatActivity() {
             status(R.id.settings_status, "Укажите адрес сервера")
             return
         }
-        if (store.token.isBlank()) {
+        if (!loggedIn()) {
             status(R.id.settings_status, "Сначала войдите на сервер")
             return
         }

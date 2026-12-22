@@ -17,10 +17,15 @@ android {
             .trim()
             .trimEnd('/')
         buildConfigField("String", "DEFAULT_SERVER", "\"$signalbPublicUrl\"")
+        val branch = currentGitBranch()
+        val appName = if (branch.isBlank() || branch == "main") "SignalB" else "SignalB $branch"
+        resValue("string", "app_name", appName)
+        buildConfigField("String", "GIT_BRANCH", "\"$branch\"")
     }
 
     buildFeatures {
         buildConfig = true
+        resValues = true
     }
 
     buildTypes {
@@ -41,4 +46,22 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
+}
+
+fun currentGitBranch(): String {
+    val fromProperty = (findProperty("signalbBranch") as String?)?.trim().orEmpty()
+    if (fromProperty.isNotBlank()) return fromProperty
+    val fromEnv = System.getenv("SIGNALB_ANDROID_BRANCH")?.trim().orEmpty()
+    if (fromEnv.isNotBlank()) return fromEnv
+    return try {
+        val process = ProcessBuilder("git", "rev-parse", "--abbrev-ref", "HEAD")
+            .directory(rootProject.projectDir)
+            .redirectErrorStream(true)
+            .start()
+        val text = process.inputStream.bufferedReader().readText().trim()
+        process.waitFor()
+        if (process.exitValue() == 0 && text.isNotBlank() && text != "HEAD") text else "main"
+    } catch (_: Exception) {
+        "main"
+    }
 }
