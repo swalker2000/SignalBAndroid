@@ -14,13 +14,15 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.Spinner
 import android.view.View
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import java.util.concurrent.Executors
@@ -31,6 +33,10 @@ class SettingsActivity : AppCompatActivity() {
     private val store by lazy { SettingsStore(this) }
     private val found = linkedMapOf<String, String>()
     private var scanning = false
+    private var ignoreMode = false
+    private var dashBinder: DashboardSettingsBinder? = null
+    private val modeTitles = listOf("Сервисный режим", "Ограниченный режим", "Панель")
+    private val modeValues = listOf(AppMode.SERVICE, AppMode.LIMITED, AppMode.PANEL)
 
     private val discovery = object : BroadcastReceiver() {
         @SuppressLint("MissingPermission")
@@ -64,21 +70,21 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<Button>(R.id.resolve).setOnClickListener { resolveVehicle() }
         findViewById<Button>(R.id.scan).setOnClickListener { scanObd() }
         findViewById<Button>(R.id.save).setOnClickListener { saveSettings() }
-        findViewById<SwitchCompat>(R.id.service_mode).setOnCheckedChangeListener { _, checked ->
-            if (!loggedIn()) {
-                findViewById<SwitchCompat>(R.id.service_mode).isChecked = store.serviceMode
-                return@setOnCheckedChangeListener
+        val spinner = findViewById<Spinner>(R.id.app_mode)
+        spinner.adapter = ArrayAdapter(this, R.layout.item_spinner, modeTitles).also {
+            it.setDropDownViewResource(R.layout.item_spinner)
+        }
+        spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (ignoreMode) return
+                if (!loggedIn()) {
+                    bindMode()
+                    return
+                }
+                applyMode(modeValues[position])
             }
-            store.serviceMode = checked
-            if (checked) {
-                val typed = findViewById<EditText>(R.id.login_password).text.toString()
-                if (typed.isNotBlank()) store.password = typed
-            } else {
-                store.collectionEnabled = true
-                findViewById<EditText>(R.id.login_password).setText("")
-            }
-            if (store.collecting()) TelemetryService.startIfNeeded(this)
-            else TelemetryService.stop(this)
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
         }
         bindForm()
         applyAccess()
@@ -101,7 +107,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun bindForm() {
-        findViewById<SwitchCompat>(R.id.service_mode).isChecked = store.serviceMode
+        bindMode()
         findViewById<EditText>(R.id.server).setText(store.server.ifBlank { defaultServer() })
         findViewById<EditText>(R.id.login_name).setText(store.loginName)
         findViewById<EditText>(R.id.login_password).setText(if (store.serviceMode) store.password else "")
@@ -126,7 +132,8 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.settings_lock_hint).visibility = if (unlocked) View.GONE else View.VISIBLE
         findViewById<View>(R.id.service_mode_panel).visibility = visibility
         findViewById<View>(R.id.vehicle_panel).visibility = visibility
-        findViewById<SwitchCompat>(R.id.service_mode).isEnabled = unlocked
+        findViewById<Spinner>(R.id.app_mode).isEnabled = unlocked
+        bindPanelSettings()
         findViewById<EditText>(R.id.vehicle_id).isEnabled = unlocked
         findViewById<EditText>(R.id.auto_login).isEnabled = unlocked
         findViewById<Button>(R.id.resolve).isEnabled = unlocked
@@ -291,6 +298,52 @@ class SettingsActivity : AppCompatActivity() {
                 main.post { status(R.id.settings_status, error.message ?: "Не вышло") }
             }
         }
+    }
+
+    private fun bindMode() {
+        ignoreMode = true
+        findViewById<Spinner>(R.id.app_mode).setSelection(modeValues.indexOf(store.appMode).coerceAtLeast(0))
+        ignoreMode = false
+        findViewById<TextView>(R.id.app_mode_hint).text = modeHint(store.appMode)
+        bindPanelSettings()
+    }
+
+    private fun applyMode(mode: AppMode) {
+        val previous = store.appMode
+        if (previous == mode) {
+            bindMode()
+            return
+        }
+        if (mode == AppMode.SERVICE) {
+            val typed = findViewById<EditText>(R.id.login_password).text.toString()
+            store.appMode = mode
+            if (typed.isNotBlank()) store.password = typed
+        } else {
+            store.appMode = mode
+            store.collectionEnabled = true
+            findViewById<EditText>(R.id.login_password).setText("")
+        }
+        bindMode()
+        if (store.collecting()) TelemetryService.startIfNeeded(this)
+        else TelemetryService.stop(this)
+    }
+
+    private fun bindPanelSettings() {
+        val panel = findViewById<View>(R.id.panel_settings)
+        val show = loggedIn() && store.panelMode
+        panel.visibility = if (show) View.VISIBLE else View.GONE
+        if (!show) return
+        val body = findViewById<View>(R.id.panel_settings_body)
+        if (dashBinder == null) {
+            dashBinder = DashboardSettingsBinder(this, store, body) {}
+        }
+        dashBinder?.bind()
+    }
+
+    private fun modeHint(mode: AppMode): String = when (mode) {
+        AppMode.SERVICE -> "Пароль сохраняется, на главном экране появляется включение сбора. Если сбор выключен, телефон не связывается с сервером и OBD."
+        AppMode.LIMITED -> "Как раньше при выключенном сервисном режиме: сбор идёт постоянно, переключателя на главном экране нет, пароль не хранится."
+        AppMode.PANEL -> "Показания выводятся на приборную панель. Сбор телеметрии продолжается, как в ограниченном режиме."
     }
 
     private fun vehicleCaption(): String {

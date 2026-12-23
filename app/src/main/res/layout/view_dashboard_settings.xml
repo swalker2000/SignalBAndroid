@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/dash_settings_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <su.lpkm.signalb.CadPanelLayout
+        android:id="@+id/dash_params_panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/dash_params_title"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Отображаемые параметры"
+                    android:textAppearance="@style/FieldLabel" />
+
+                <TextView
+                    android:id="@+id/dash_params_count"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Выбрано: 0"
+                    android:textColor="@color/ink_secondary"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/dash_params_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical" />
+        </LinearLayout>
+    </su.lpkm.signalb.CadPanelLayout>
+
+    <su.lpkm.signalb.CadPanelLayout
+        android:id="@+id/dash_interval_panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/dash_interval_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Интервал графика"
+                android:textAppearance="@style/FieldLabel" />
+
+            <LinearLayout
+                android:id="@+id/dash_interval_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal" />
+        </LinearLayout>
+    </su.lpkm.signalb.CadPanelLayout>
+
+    <su.lpkm.signalb.CadPanelLayout
+        android:id="@+id/dash_theme_panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/dash_theme_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Цветовая схема"
+                android:textAppearance="@style/FieldLabel" />
+
+            <LinearLayout
+                android:id="@+id/dash_theme_row"
+                android:layout_width="match_parent"
+                android:layout_height="88dp"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal" />
+        </LinearLayout>
+    </su.lpkm.signalb.CadPanelLayout>
+
+    <su.lpkm.signalb.CadPanelLayout
+        android:id="@+id/dash_orientation_panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/dash_orientation_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Ориентация экрана"
+                android:textAppearance="@style/FieldLabel" />
+
+            <LinearLayout
+                android:id="@+id/dash_orientation_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal" />
+        </LinearLayout>
+    </su.lpkm.signalb.CadPanelLayout>
+</LinearLayout>

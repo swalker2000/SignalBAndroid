@@ -156,7 +156,7 @@ class TelemetryStore(context: Context) : SQLiteOpenHelper(context, "telemetry.db
     }
 
     private fun prune() {
-        val cutoff = Instant.now().minusSeconds(3600).toString()
+        val cutoff = Instant.now().minusSeconds(7200).toString()
         writableDatabase.delete("samples", "uploaded = 1 AND recorded_at < ?", arrayOf(cutoff))
     }
 

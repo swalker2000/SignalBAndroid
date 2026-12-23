@@ -45,6 +45,12 @@
             android:name=".SettingsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".DashboardActivity"
+            android:exported="false" />
+        <activity
+            android:name=".DashboardSettingsActivity"
+            android:exported="false" />
         <service
             android:name=".TelemetryService"
             android:exported="false"

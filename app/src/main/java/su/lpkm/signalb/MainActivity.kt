@@ -59,8 +59,14 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.open_settings).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
+        findViewById<Button>(R.id.open_dashboard).setOnClickListener {
+            startActivity(Intent(this, DashboardActivity::class.java))
+        }
+        if (savedInstanceState == null && store.panelMode) {
+            startActivity(Intent(this, DashboardActivity::class.java))
+        }
         findViewById<SwitchCompat>(R.id.collection_switch).setOnCheckedChangeListener { _, checked ->
-            if (!store.serviceMode) return@setOnCheckedChangeListener
+            if (store.appMode != AppMode.SERVICE) return@setOnCheckedChangeListener
             if (store.collectionEnabled == checked) return@setOnCheckedChangeListener
             store.collectionEnabled = checked
             if (checked) TelemetryService.startIfNeeded(this)
@@ -118,7 +124,7 @@ class MainActivity : AppCompatActivity() {
 
         val bar = findViewById<View>(R.id.collection_bar)
         val toggle = findViewById<SwitchCompat>(R.id.collection_switch)
-        bar.visibility = if (store.serviceMode) View.VISIBLE else View.GONE
+        bar.visibility = if (store.appMode == AppMode.SERVICE) View.VISIBLE else View.GONE
         if (toggle.isChecked != store.collectionEnabled) toggle.isChecked = store.collectionEnabled
         findViewById<TextView>(R.id.collection_state).text =
             if (store.collectionEnabled) "Включён" else "Выключен"

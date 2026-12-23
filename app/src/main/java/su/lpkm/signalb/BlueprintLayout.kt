@@ -24,6 +24,13 @@ class BlueprintLayout @JvmOverloads constructor(
         setBackgroundColor(0xFF0C3156.toInt())
     }
 
+    fun applyPalette(palette: DashPalette) {
+        setBackgroundColor(palette.bg)
+        minor.color = (palette.grid and 0x00FFFFFF) or 0x15000000
+        major.color = palette.grid
+        invalidate()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val step = 20f * resources.displayMetrics.density

@@ -65,11 +65,32 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean("obdAvailable", true)
         set(value) { prefs.edit().putBoolean("obdAvailable", value).apply() }
 
-    var serviceMode: Boolean
-        get() = prefs.getBoolean("serviceMode", false)
+    var appMode: AppMode
+        get() {
+            val raw = prefs.getString("appMode", null)
+            if (!raw.isNullOrBlank()) {
+                return AppMode.entries.find { it.name == raw } ?: AppMode.LIMITED
+            }
+            return if (prefs.getBoolean("serviceMode", false)) AppMode.SERVICE else AppMode.LIMITED
+        }
         set(value) {
-            prefs.edit().putBoolean("serviceMode", value).apply()
-            if (!value) password = ""
+            prefs.edit()
+                .putString("appMode", value.name)
+                .putBoolean("serviceMode", value == AppMode.SERVICE)
+                .apply()
+            if (value != AppMode.SERVICE) password = ""
+        }
+
+    var serviceMode: Boolean
+        get() = appMode == AppMode.SERVICE
+        set(value) {
+            appMode = if (value) AppMode.SERVICE else AppMode.LIMITED
+        }
+
+    var panelMode: Boolean
+        get() = appMode == AppMode.PANEL
+        set(value) {
+            appMode = if (value) AppMode.PANEL else AppMode.LIMITED
         }
 
     var collectionEnabled: Boolean
@@ -98,7 +119,50 @@ class SettingsStore(context: Context) {
 
     fun ready(): Boolean = configured && token.isNotBlank() && server.isNotBlank() && vehicleId > 0
 
-    fun collecting(): Boolean = ready() && (!serviceMode || collectionEnabled)
+    fun collecting(): Boolean = ready() && (appMode != AppMode.SERVICE || collectionEnabled)
+
+    var dashParams: List<String>
+        get() {
+            val raw = prefs.getString("dash_params", null)
+            if (raw.isNullOrBlank()) return DEFAULT_DASH_PARAMS
+            return raw.split(',').map { it.trim() }.filter { it.isNotBlank() }.ifEmpty { DEFAULT_DASH_PARAMS }
+        }
+        set(value) {
+            val keys = value.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            prefs.edit().putString("dash_params", keys.joinToString(",")).apply()
+        }
+
+    var dashIntervalSec: Int
+        get() = prefs.getInt("dash_interval_sec", DEFAULT_DASH_INTERVAL).let { value ->
+            if (value in DASH_INTERVALS) value else DEFAULT_DASH_INTERVAL
+        }
+        set(value) {
+            prefs.edit().putInt("dash_interval_sec", if (value in DASH_INTERVALS) value else DEFAULT_DASH_INTERVAL).apply()
+        }
+
+    var dashTheme: String
+        get() = prefs.getString("dash_theme", DEFAULT_DASH_THEME).orEmpty().ifBlank { DEFAULT_DASH_THEME }
+        set(value) { prefs.edit().putString("dash_theme", value.ifBlank { DEFAULT_DASH_THEME }).apply() }
+
+    var dashOrientation: String
+        get() = prefs.getString("dash_orientation", DEFAULT_DASH_ORIENTATION).orEmpty().ifBlank { DEFAULT_DASH_ORIENTATION }
+        set(value) {
+            prefs.edit().putString("dash_orientation", value.ifBlank { DEFAULT_DASH_ORIENTATION }).apply()
+        }
+
+    fun dashMetrics(): List<MetricInfo> {
+        val available = metrics().ifEmpty { BUILTIN_DASH_METRICS }
+        val selected = dashParams
+        val byKey = available.associateBy { it.key }
+        val ordered = selected.mapNotNull { byKey[it] }
+        return ordered.ifEmpty { available.take(1) }
+    }
+
+    fun dashChoices(): List<MetricInfo> {
+        val fromVehicle = metrics()
+        if (fromVehicle.isNotEmpty()) return fromVehicle
+        return BUILTIN_DASH_METRICS
+    }
 
     fun applyVehicle(body: org.json.JSONObject) {
         vehicleId = body.getLong("id")
@@ -157,7 +221,38 @@ class SettingsStore(context: Context) {
     companion object {
         const val DEFAULT_BATCH = 40
         const val DEFAULT_INTERVAL = 300
+        const val DEFAULT_DASH_INTERVAL = 300
+        const val DEFAULT_DASH_THEME = "blue"
+        const val DEFAULT_DASH_ORIENTATION = "auto"
+        val DASH_INTERVALS = listOf(30, 60, 300, 900, 3600)
+        val DEFAULT_DASH_PARAMS = listOf("rpm", "speed", "maf", "coolantTemp", "engineLoad", "voltage")
+        val BUILTIN_DASH_METRICS = listOf(
+            MetricInfo("rpm", "Обороты", "об/мин"),
+            MetricInfo("speed", "Скорость", "км/ч"),
+            MetricInfo("maf", "Расход воздуха", "г/с"),
+            MetricInfo("coolantTemp", "Температура ОЖ", "°C"),
+            MetricInfo("engineLoad", "Нагрузка", "%"),
+            MetricInfo("voltage", "Напряжение", "В"),
+            MetricInfo("intakeTemp", "Температура впуска", "°C"),
+            MetricInfo("ambientTemp", "Температура воздуха", "°C"),
+            MetricInfo("oilTemp", "Температура масла", "°C"),
+            MetricInfo("throttle", "Дроссель", "%"),
+            MetricInfo("pedal", "Педаль", "%"),
+            MetricInfo("fuelLevel", "Топливо", "%"),
+            MetricInfo("absLoad", "Абс. нагрузка", "%"),
+            MetricInfo("map", "Давление впуска", "кПа"),
+            MetricInfo("barometric", "Атм. давление", "кПа"),
+            MetricInfo("fuelRate", "Расход топлива", "л/ч"),
+            MetricInfo("timingAdvance", "Опережение", "°"),
+            MetricInfo("runtime", "Время работы", "с"),
+        )
     }
+}
+
+enum class AppMode {
+    SERVICE,
+    LIMITED,
+    PANEL,
 }
 
 data class MetricInfo(

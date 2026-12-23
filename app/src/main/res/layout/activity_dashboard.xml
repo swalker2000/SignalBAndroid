@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<su.lpkm.signalb.BlueprintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/dash_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="10dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/dash_back"
+                style="@style/SignalButton.Ghost"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="0dp"
+                android:text="← Назад" />
+
+            <TextView
+                android:id="@+id/dash_heading"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="Приборка"
+                android:textAppearance="@style/BrandTitle"
+                android:textSize="16sp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <View
+                    android:id="@+id/dash_obd_icon"
+                    android:layout_width="8dp"
+                    android:layout_height="8dp"
+                    android:background="@drawable/bg_status_idle"
+                    android:contentDescription="Связь с OBD" />
+
+                <TextView
+                    android:id="@+id/dash_obd_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="3dp"
+                    android:paddingEnd="6dp"
+                    android:fontFamily="@font/jetbrains_mono"
+                    android:text="OBD"
+                    android:textColor="@color/muted"
+                    android:textSize="9sp" />
+
+                <View
+                    android:id="@+id/dash_server_icon"
+                    android:layout_width="8dp"
+                    android:layout_height="8dp"
+                    android:background="@drawable/bg_status_idle"
+                    android:contentDescription="Связь с сервером" />
+
+                <TextView
+                    android:id="@+id/dash_server_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="3dp"
+                    android:fontFamily="@font/jetbrains_mono"
+                    android:text="СЕРВ"
+                    android:textColor="@color/muted"
+                    android:textSize="9sp" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/dash_menu"
+                style="@style/SignalButton.Ghost"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="0dp"
+                android:text="☰ Меню" />
+        </LinearLayout>
+
+        <GridLayout
+            android:id="@+id/dash_grid"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="8dp"
+            android:layout_weight="1" />
+    </LinearLayout>
+</su.lpkm.signalb.BlueprintLayout>
