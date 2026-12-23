@@ -12,7 +12,9 @@ class ObdClient {
     private var input: InputStream? = null
     private var output: OutputStream? = null
     private val missing = mutableSetOf<String>()
+    private val noDataFails = mutableMapOf<String, Int>()
     private var lastProbeAt = 0L
+    private var probeIntervalMs = FIRST_PROBE_MS
     private var currentHeader = ""
 
     val connected: Boolean
@@ -28,20 +30,26 @@ class ObdClient {
         socket = created
         input = created.inputStream
         output = created.outputStream
-        command("ATZ")
-        command("ATE0")
-        command("ATL0")
-        command("ATS0")
-        command("ATH0")
-        command("ATSP0")
-        lastProbeAt = System.currentTimeMillis()
+        command("ATZ", INIT_TIMEOUT_MS)
+        command("ATE0", INIT_TIMEOUT_MS)
+        command("ATL0", INIT_TIMEOUT_MS)
+        command("ATS0", INIT_TIMEOUT_MS)
+        command("ATH0", INIT_TIMEOUT_MS)
+        command("ATSP0", INIT_TIMEOUT_MS)
         currentHeader = ""
+        warmupBus()
+        missing.clear()
+        noDataFails.clear()
+        lastProbeAt = System.currentTimeMillis()
+        probeIntervalMs = FIRST_PROBE_MS
     }
 
     fun readSample(params: List<ObdParam>): Sample {
-        if (System.currentTimeMillis() - lastProbeAt >= PROBE_MS) {
+        if (System.currentTimeMillis() - lastProbeAt >= probeIntervalMs) {
             missing.clear()
+            noDataFails.clear()
             lastProbeAt = System.currentTimeMillis()
+            probeIntervalMs = PROBE_MS
         }
         val values = linkedMapOf<String, Double>()
         val selected = params.ifEmpty { DEFAULT_PARAMS }
@@ -64,14 +72,26 @@ class ObdClient {
         input = null
         output = null
         missing.clear()
+        noDataFails.clear()
         lastProbeAt = 0L
+        probeIntervalMs = FIRST_PROBE_MS
         currentHeader = ""
+    }
+
+    private fun warmupBus() {
+        drainInput()
+        repeat(WARMUP_ATTEMPTS) {
+            val reply = command("0100", INIT_TIMEOUT_MS)
+            val compact = compact(reply.text)
+            if (reply.complete && (compact.contains("4100") || compact.contains("NODATA"))) return
+            Thread.sleep(200)
+        }
     }
 
     private fun bytes(param: ObdParam): IntArray? {
         val data = pid(param) ?: return null
         if (data.size < param.minBytes) {
-            missing += param.command
+            noteTransient(param.command)
             return null
         }
         return data
@@ -81,26 +101,53 @@ class ObdClient {
         val code = param.command
         if (!connected || code in missing) return null
         applyHeader(param.header)
-        val raw = command(code)
+        val reply = command(code)
         if (!connected) return null
-        val hex = raw.replace("[^0-9A-Fa-f]".toRegex(), "")
+        val parsed = parsePid(reply, code)
+        return when (parsed.outcome) {
+            PidOutcome.OK -> {
+                noDataFails.remove(code)
+                missing.remove(code)
+                parsed.bytes
+            }
+            PidOutcome.NO_DATA -> {
+                noteNoData(code)
+                null
+            }
+            PidOutcome.TRANSIENT -> {
+                noteTransient(code)
+                null
+            }
+        }
+    }
+
+    private fun parsePid(reply: ElmReply, code: String): ParsedPid {
+        if (!reply.complete) return ParsedPid(PidOutcome.TRANSIENT)
+        val hex = reply.text.replace("[^0-9A-Fa-f]".toRegex(), "")
         val marker = responseMarker(code)
         val index = hex.uppercase().indexOf(marker)
-        if (index < 0) {
-            missing += code
-            return null
+        if (index >= 0) {
+            val data = hex.substring(index + marker.length)
+            val bytes = data.chunked(2).mapNotNull { it.toIntOrNull(16) }
+            if (data.length >= 2 && bytes.isNotEmpty()) {
+                return ParsedPid(PidOutcome.OK, bytes.toIntArray())
+            }
         }
-        val data = hex.substring(index + marker.length)
-        if (data.length < 2) {
-            missing += code
-            return null
+        val compact = compact(reply.text)
+        if (compact.contains("NODATA") || compact.contains("?")) {
+            return ParsedPid(PidOutcome.NO_DATA)
         }
-        val bytes = data.chunked(2).mapNotNull { it.toIntOrNull(16) }
-        if (bytes.isEmpty()) {
-            missing += code
-            return null
-        }
-        return bytes.toIntArray()
+        return ParsedPid(PidOutcome.TRANSIENT)
+    }
+
+    private fun noteNoData(code: String) {
+        val fails = (noDataFails[code] ?: 0) + 1
+        noDataFails[code] = fails
+        if (fails >= FAIL_THRESHOLD) missing += code
+    }
+
+    private fun noteTransient(code: String) {
+        noDataFails.remove(code)
     }
 
     private fun applyHeader(header: String) {
@@ -119,30 +166,71 @@ class ObdClient {
         return reply + clean.substring(2)
     }
 
-    private fun command(text: String): String {
+    private fun command(text: String, timeoutMs: Long = CMD_TIMEOUT_MS): ElmReply {
         val out = output ?: error("Нет соединения с OBD")
         val inp = input ?: error("Нет соединения с OBD")
+        drainInput()
         out.write((text + "\r").toByteArray(Charsets.US_ASCII))
         out.flush()
         val buffer = StringBuilder()
         val started = System.currentTimeMillis()
-        while (System.currentTimeMillis() - started < 2_500) {
+        var complete = false
+        while (System.currentTimeMillis() - started < timeoutMs) {
             if (inp.available() > 0) {
                 val value = inp.read()
                 if (value < 0) break
                 val ch = value.toChar()
-                if (ch == '>') break
+                if (ch == '>') {
+                    complete = true
+                    break
+                }
                 buffer.append(ch)
             } else {
                 Thread.sleep(20)
             }
         }
-        return buffer.toString()
+        if (!complete) resync(inp)
+        return ElmReply(buffer.toString(), complete)
     }
+
+    private fun resync(inp: InputStream) {
+        val started = System.currentTimeMillis()
+        while (System.currentTimeMillis() - started < RESYNC_TIMEOUT_MS) {
+            if (inp.available() > 0) {
+                val value = inp.read()
+                if (value < 0 || value.toChar() == '>') break
+            } else {
+                Thread.sleep(20)
+            }
+        }
+        drainInput()
+    }
+
+    private fun drainInput() {
+        val inp = input ?: return
+        while (inp.available() > 0) {
+            if (inp.read() < 0) break
+        }
+    }
+
+    private fun compact(raw: String): String =
+        raw.uppercase().replace(" ", "").replace("\r", "").replace("\n", "")
+
+    private data class ElmReply(val text: String, val complete: Boolean)
+
+    private data class ParsedPid(val outcome: PidOutcome, val bytes: IntArray? = null)
+
+    private enum class PidOutcome { OK, NO_DATA, TRANSIENT }
 
     companion object {
         val SPP: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+        private const val CMD_TIMEOUT_MS = 2_500L
+        private const val INIT_TIMEOUT_MS = 5_000L
+        private const val RESYNC_TIMEOUT_MS = 1_500L
+        private const val FIRST_PROBE_MS = 10_000L
         private const val PROBE_MS = 5 * 60_000L
+        private const val FAIL_THRESHOLD = 3
+        private const val WARMUP_ATTEMPTS = 4
         val DEFAULT_PARAMS = listOf(
             ObdParam("speed", "010D", "", "A", 1),
             ObdParam("rpm", "010C", "", "(A*256+B)/4", 2),
