@@ -46,6 +46,8 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.car.app:app:1.8.0")
+    implementation("androidx.car.app:app-projected:1.8.0")
 }
 
 fun applicationIdFor(branch: String): String {
