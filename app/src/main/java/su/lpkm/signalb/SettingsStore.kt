@@ -119,7 +119,9 @@ class SettingsStore(context: Context) {
 
     fun ready(): Boolean = configured && token.isNotBlank() && server.isNotBlank() && vehicleId > 0
 
-    fun collecting(): Boolean = ready() && (appMode != AppMode.SERVICE || collectionEnabled)
+    fun collectionSwitchAvailable(): Boolean = appMode != AppMode.LIMITED
+
+    fun collecting(): Boolean = ready() && (!collectionSwitchAvailable() || collectionEnabled)
 
     var dashParams: List<String>
         get() {

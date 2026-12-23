@@ -320,9 +320,9 @@ class SettingsActivity : AppCompatActivity() {
             if (typed.isNotBlank()) store.password = typed
         } else {
             store.appMode = mode
-            store.collectionEnabled = true
             findViewById<EditText>(R.id.login_password).setText("")
         }
+        if (mode == AppMode.LIMITED) store.collectionEnabled = true
         bindMode()
         if (store.collecting()) TelemetryService.startIfNeeded(this)
         else TelemetryService.stop(this)
@@ -343,7 +343,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun modeHint(mode: AppMode): String = when (mode) {
         AppMode.SERVICE -> "Пароль сохраняется, на главном экране появляется включение сбора. Если сбор выключен, телефон не связывается с сервером и OBD."
         AppMode.LIMITED -> "Как раньше при выключенном сервисном режиме: сбор идёт постоянно, переключателя на главном экране нет, пароль не хранится."
-        AppMode.PANEL -> "Показания выводятся на приборную панель. Сбор телеметрии продолжается, как в ограниченном режиме."
+        AppMode.PANEL -> "Показания выводятся на приборную панель. На главном экране есть переключатель сбора. Если сбор выключен, телефон не связывается с сервером и OBD."
     }
 
     private fun vehicleCaption(): String {
